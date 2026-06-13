@@ -1,65 +1,37 @@
 {
-  "watchlist": ["BTCUSDT"],
-  "default_timeframe": "1",
-
-  "strategy": {
-    "name": "10-Second Momentum Scalper",
-    "sources": [
-      "Price momentum — buy if last close > previous close (green candle)",
-      "RSI filter — only trade when RSI is not at an extreme (30–70 range)"
-    ],
-    "primary_timeframes": [
-      "1-minute (signal source)",
-      "10-second execution loop"
-    ]
-  },
-
-  "indicators": {
-    "rsi_14": "Momentum filter. Only trade when RSI is between 30–70 (avoid extremes).",
-    "price_momentum": "Compare last close vs previous close. Up = long signal. Down = short signal."
-  },
+  "watchlist": ["MES1!"],
+  "default_timeframe": "5",
 
   "bias_criteria": {
     "bullish": [
-      "Last 1-min candle closed higher than the one before it",
-      "RSI is between 30 and 70"
+      "Green ORB box (open above prior day open)",
+      "Price above VWAP",
+      "SMA 9 above SMA 20",
+      "RSI above 50 with room to run (below 70)"
     ],
     "bearish": [
-      "Last 1-min candle closed lower than the one before it",
-      "RSI is between 30 and 70"
+      "Red ORB box (open below prior day open)",
+      "Price below VWAP",
+      "SMA 9 below SMA 20",
+      "RSI below 50 with room to drop (above 30)"
     ],
     "neutral": [
-      "RSI is above 70 (overbought — skip)",
-      "RSI is below 30 (oversold — skip)",
-      "Candle close change is less than 0.05% (chop — skip)"
+      "Price chopping around VWAP",
+      "SMAs flat or tangled",
+      "RSI between 45 and 55"
     ]
   },
-
-  "entry_rules": {
-    "long": [
-      "Last close > previous close by at least 0.05%",
-      "RSI between 30 and 70",
-      "Enter market buy immediately"
-    ],
-    "short": [
-      "Last close < previous close by at least 0.05%",
-      "RSI between 30 and 70",
-      "Enter market sell immediately"
-    ]
-  },
-
-  "exit_rules": [
-    "Exit automatically after 10 seconds (next loop tick closes previous position)",
-    "No manual exit management — pure time-based scalp"
-  ],
 
   "risk_rules": [
-    "Fixed trade size: 1% of portfolio per trade",
-    "Maximum trade size: $3.00",
-    "Maximum 6 trades per 60-second run",
-    "No stop loss — exit is time-based at next tick",
-    "For demo purposes only — minimum BitGet order size may apply"
+    "Only trade the 30min ORB — wait for the full range to set before entering",
+    "Entry on ORH/ORL breakout or close of 7:00 AM candle at key level",
+    "Stop just beyond the ORH or ORL",
+    "First target is the opposite side of the ORB (ORH short targets ORL, ORL long targets ORH)",
+    "Key NY Session Levels: ON Hi, NY PDH, NY PDC, ON Low, NY PDO, NY PDL",
+    "RSI above 70 at a key level = exhaustion, consider exit or fade",
+    "Sunday overnight is valid but expect low volume and whippy moves",
+    "If price breaks ATH (all time high), no man's land — trail stop or wait for retest"
   ],
 
-  "notes": "Demo strategy for YouTube video. Runs 6 trades over 60 seconds, one every 10 seconds. Signal is simple price momentum on 1-min candles with RSI sanity check."
+  "notes": "Trading MES1! (Micro E-mini S&P 500). NY session opens 6:30 AM PT (9:30 AM ET). 30min ORB window is 6:30-7:00 AM PT. Key indicators: SMA 9/20/50/200, VWAP, LuxAlgo ORB & Targets, NY Session Levels (6 levels), Volume with 20MA, RSI dual-line. Friday NY session pivots carry weight on Sunday overnight."
 }

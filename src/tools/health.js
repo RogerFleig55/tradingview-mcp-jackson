@@ -3,9 +3,23 @@ import { jsonResult } from './_format.js';
 import * as core from '../core/health.js';
 
 export function registerHealthTools(server) {
-  server.tool('tv_health_check', 'Check CDP connection to TradingView and return current chart state', {}, async () => {
-    try { return jsonResult(await core.healthCheck()); }
-    catch (err) { return jsonResult({ success: false, error: err.message, hint: 'TradingView is not running with CDP enabled. Use the tv_launch tool to start it automatically.' }, true); }
+  server.tool('tv_health_check', 'Check CDP connection to TradingView — auto-launches TradingView if not running', {}, async () => {
+    try {
+      return jsonResult(await core.healthCheck());
+    } catch {
+      // CDP not available — try to launch TradingView automatically
+      try {
+        await core.launch({ kill_existing: false });
+      } catch (launchErr) {
+        return jsonResult({ success: false, error: 'TradingView not running and auto-launch failed: ' + launchErr.message }, true);
+      }
+      // Retry health check after launch
+      try {
+        return jsonResult({ ...(await core.healthCheck()), auto_launched: true });
+      } catch (retryErr) {
+        return jsonResult({ success: false, error: 'Launched TradingView but CDP still not ready. Wait a few seconds and try again. ' + retryErr.message }, true);
+      }
+    }
   });
 
   server.tool('tv_discover', 'Report which known TradingView API paths are available and their methods', {}, async () => {

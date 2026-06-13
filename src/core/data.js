@@ -59,8 +59,9 @@ function buildGraphicsJS(collectionName, mapKey, filter) {
   `;
 }
 
-export async function getOhlcv({ count, summary } = {}) {
+export async function getOhlcv({ count, summary, offset } = {}) {
   const limit = Math.min(count || 100, MAX_OHLCV_BARS);
+  const skip = Math.max(0, Number(offset) || 0);
   let data;
   try {
     data = await evaluate(`
@@ -68,18 +69,28 @@ export async function getOhlcv({ count, summary } = {}) {
         var bars = ${BARS_PATH};
         if (!bars || typeof bars.lastIndex !== 'function') return null;
         var result = [];
-        var end = bars.lastIndex();
-        var start = Math.max(bars.firstIndex(), end - ${limit} + 1);
-        for (var i = start; i <= end; i++) {
-          var v = bars.valueAt(i);
-          if (v) result.push({time: v[0], open: v[1], high: v[2], low: v[3], close: v[4], volume: v[5] || 0});
+        var firstIdx = bars.firstIndex();
+        var lastIdx = bars.lastIndex();
+        var end = lastIdx - ${skip};
+        var start = Math.max(firstIdx, end - ${limit} + 1);
+        if (end >= firstIdx) {
+          for (var i = start; i <= end; i++) {
+            var v = bars.valueAt(i);
+            if (v) result.push({time: v[0], open: v[1], high: v[2], low: v[3], close: v[4], volume: v[5] || 0});
+          }
         }
-        return {bars: result, total_bars: bars.size(), source: 'direct_bars'};
+        return {bars: result, total_bars: bars.size(), first_index: firstIdx, last_index: lastIdx, source: 'direct_bars'};
       })()
     `);
   } catch { data = null; }
 
-  if (!data || !data.bars || data.bars.length === 0) {
+  if (!data) {
+    throw new Error('Could not extract OHLCV data. The chart may still be loading.');
+  }
+  // Empty bars with offset past history is a normal terminal condition for paging,
+  // so don't throw — let the caller see bar_count: 0 and stop.
+  if (!data.bars) data.bars = [];
+  if (data.bars.length === 0 && skip === 0) {
     throw new Error('Could not extract OHLCV data. The chart may still be loading.');
   }
 
@@ -103,7 +114,47 @@ export async function getOhlcv({ count, summary } = {}) {
     };
   }
 
-  return { success: true, bar_count: data.bars.length, total_available: data.total_bars, source: data.source, bars: data.bars };
+  return { success: true, bar_count: data.bars.length, total_available: data.total_bars, first_index: data.first_index, last_index: data.last_index, offset: skip, source: data.source, bars: data.bars };
+}
+
+/**
+ * Ask TradingView to fetch older historical bars and extend the in-memory
+ * bar buffer to the left.
+ *
+ * The reliable trigger is `timeScale.scrollToFirstBar()` which moves the
+ * viewport to the leftmost loaded bar and causes TradingView to request a
+ * fresh batch of older data from its server. A bare `_requestMoreData()`
+ * call is throttled and often a no-op when not at the left edge.
+ *
+ * After the scroll, we also call `_requestMoreData()` as a belt-and-braces
+ * extra nudge.
+ *
+ * Returns the buffer state so callers can detect when growth stops.
+ */
+export async function extendHistory() {
+  const result = await evaluate(`
+    (function() {
+      try {
+        var cw = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget;
+        var ts = cw.model().timeScale();
+        try { ts.scrollToFirstBar(); } catch(e) {}
+        try { ts._requestMoreData(); } catch(e) {}
+        var bars = cw.model().mainSeries().bars();
+        return {
+          requested: true,
+          total_bars: bars.size(),
+          first_index: bars.firstIndex(),
+          last_index: bars.lastIndex(),
+        };
+      } catch(e) {
+        return { requested: false, error: e.message };
+      }
+    })()
+  `);
+  if (!result || result.requested === false) {
+    throw new Error(`extend_history failed: ${(result && result.error) || 'unknown'}`);
+  }
+  return { success: true, ...result };
 }
 
 export async function getIndicator({ entity_id }) {

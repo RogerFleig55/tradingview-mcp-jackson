@@ -9,6 +9,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as chart from "./chart.js";
 import * as data from "./data.js";
+import * as news from "./news.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, "../../");
@@ -75,6 +76,17 @@ export async function runBrief({ rules_path } = {}) {
     );
   }
 
+  // Fetch news/earnings in parallel with chart scanning
+  const [earningsResult, economicResult, geoResult] = await Promise.allSettled([
+    news.getEarningsCalendar({ days: 3 }),
+    news.getEconomicEvents({ days: 2 }),
+    news.getGeopoliticalNews({ hours: 16 }),
+  ]);
+
+  const earnings = earningsResult.status === "fulfilled" ? earningsResult.value : [];
+  const economic = economicResult.status === "fulfilled" ? economicResult.value : { events: [], api_ok: false };
+  const geopolitical = geoResult.status === "fulfilled" ? geoResult.value : { headlines: [], total_found: 0 };
+
   // Save current chart state so we can restore after scanning
   let originalSymbol, originalTimeframe;
   try {
@@ -119,6 +131,24 @@ export async function runBrief({ rules_path } = {}) {
     } catch (_) {}
   }
 
+  // Flag any high-impact events landing during the NY session ORB window (9:30–11:00am ET)
+  const redFlags = (economic.events || []).filter((ev) => {
+    if (!ev.time_et || ev.time_et === "—") return false;
+    // Only flag events on today's date
+    const today = new Date().toISOString().split("T")[0];
+    if (ev.date !== today) return false;
+    // Parse "HH:MM AM/PM" into 24h hour
+    const m = ev.time_et.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return false;
+    let hour = parseInt(m[1]);
+    const min = parseInt(m[2]);
+    if (m[3].toUpperCase() === "PM" && hour !== 12) hour += 12;
+    if (m[3].toUpperCase() === "AM" && hour === 12) hour = 0;
+    const minutesEt = hour * 60 + min;
+    // 9:30am ET = 570 min, 11:00am ET = 660 min
+    return minutesEt >= 570 && minutesEt <= 660;
+  });
+
   return {
     success: true,
     generated_at: new Date().toISOString(),
@@ -129,11 +159,32 @@ export async function runBrief({ rules_path } = {}) {
       notes: rules.notes || null,
     },
     symbols_scanned: results,
+    upcoming_earnings: earnings,
+    economic_events: economic,
+    orb_window_red_flags: redFlags,
+    geopolitical_news: geopolitical,
     instruction: [
-      "For each symbol in symbols_scanned, apply the bias_criteria from rules to the indicator readings.",
-      "Output one line per symbol: SYMBOL | BIAS: [bullish/bearish/neutral] | KEY LEVEL: [price] | WATCH: [what to monitor]",
-      "End with a one-sentence overall market read.",
-      "Be direct. No preamble.",
+      "Format the morning brief in this exact order:",
+      "",
+      "1. CHART BIAS — one line per symbol: SYMBOL | BIAS: [bullish/bearish/neutral] | KEY LEVEL: [price] | WATCH: [what to monitor]",
+      "",
+      "2. RED FLAGS — if orb_window_red_flags is non-empty, show a prominent block:",
+      "   ⚠️  RED FLAG: [event] at [time PT] — hits during ORB window. Do NOT enter before [time+5min PT].",
+      "   If empty, omit this section entirely.",
+      "",
+      "3. ECONOMIC EVENTS — high-impact events for the next 2 days from economic_events.",
+      "   Format: [date] [time ET / PT] | [event] | Forecast: [x] Prev: [x] | Impact on MES: [one phrase]",
+      "",
+      "4. EARNINGS & FINANCIAL NEWS — upcoming_earnings for S&P/Dow names in next 3 days.",
+      "   Format: [ticker] | [date] [pre/post market] | EPS est: [x] | Why it matters for MES: [one phrase]",
+      "",
+      "5. GEOPOLITICAL & MAJOR EVENTS — summarize geopolitical_news headlines.",
+      "   Group by: CONFLICT | DISASTER | MACRO",
+      "   For each: headline + [MARKET IMPACT: one phrase] if it affects oil, safe-haven flows, or S&P sentiment.",
+      "   Skip headlines with no plausible market connection.",
+      "",
+      "End with one sentence: overall session risk level (low / elevated / high) and why.",
+      "Be direct. No preamble. No section is optional except RED FLAGS when empty.",
     ].join(" "),
   };
 }

@@ -6,15 +6,22 @@ register('quote', {
   handler: (opts, positionals) => core.getQuote({ symbol: positionals[0] }),
 });
 
+register('extend-history', {
+  description: 'Force TradingView to fetch older bars (one chunk). Returns buffer state. Call repeatedly to pull deep history.',
+  handler: () => core.extendHistory(),
+});
+
 register('ohlcv', {
   description: 'Get OHLCV bar data',
   options: {
     count: { type: 'string', short: 'n', description: 'Number of bars (default 100, max 500)' },
     summary: { type: 'boolean', short: 's', description: 'Return summary stats instead of all bars' },
+    offset: { type: 'string', short: 'o', description: 'Skip this many most-recent bars before reading (for paging deep history)' },
   },
   handler: (opts) => core.getOhlcv({
     count: opts.count ? Number(opts.count) : undefined,
     summary: opts.summary,
+    offset: opts.offset ? Number(opts.offset) : undefined,
   }),
 });
 

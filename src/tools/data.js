@@ -3,11 +3,17 @@ import { jsonResult } from './_format.js';
 import * as core from '../core/data.js';
 
 export function registerDataTools(server) {
-  server.tool('data_get_ohlcv', 'Get OHLCV bar data from the chart. Use summary=true for compact stats instead of all bars (saves context).', {
+  server.tool('data_extend_history', 'Ask TradingView to fetch older historical bars and grow the in-memory bar buffer to the left. Call repeatedly until total_available stops increasing to pull deep history. Returns {total_bars, first_index, last_index}.', {}, async () => {
+    try { return jsonResult(await core.extendHistory()); }
+    catch (err) { return jsonResult({ success: false, error: err.message }, true); }
+  });
+
+  server.tool('data_get_ohlcv', 'Get OHLCV bar data from the chart. Use summary=true for compact stats instead of all bars (saves context). Use offset to page backwards through history (e.g., offset=500 returns the 500 bars before the most-recent 500).', {
     count: z.coerce.number().optional().describe('Number of bars to retrieve (max 500, default 100)'),
     summary: z.coerce.boolean().optional().describe('Return summary stats (high, low, open, close, avg volume, range) instead of all bars — much smaller output'),
-  }, async ({ count, summary }) => {
-    try { return jsonResult(await core.getOhlcv({ count, summary })); }
+    offset: z.coerce.number().optional().describe('Skip this many of the most-recent bars before reading (default 0). Use for paging deep history: 0, 500, 1000, ... until bar_count is 0.'),
+  }, async ({ count, summary, offset }) => {
+    try { return jsonResult(await core.getOhlcv({ count, summary, offset })); }
     catch (err) { return jsonResult({ success: false, error: err.message }, true); }
   });
 
